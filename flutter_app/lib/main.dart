@@ -1,9 +1,5 @@
-// BoksTakip - Flutter taslak uygulamasi (tek dosya)
-// Kartla WebSocket uzerinden konusur. Mesajlar: PROTOKOL.md
-//
-// Kart:       ws://192.168.4.1:81   (telefon "BoksTakip" Wi-Fi agina bagli olmali)
-// Simulator:  ws://<bilgisayar IP>:81, Android emulator: ws://10.0.2.2:81
-// Adresi uygulamada sag ustteki ayar dugmesinden degistirebilirsin.
+// BoksTakip - Profesyonel Boks & Antrenman Takip Uygulaması
+// WebSocket üzerinden ESP32 kartı / Simülatör ile haberleşir (PROTOKOL.md).
 
 import 'dart:async';
 import 'dart:convert';
@@ -21,20 +17,46 @@ class BoksApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Profesyonel Spor Salonu Renk Paleti: Lacivert, Mavi, Krem, Gri
+    const lacivertPrimary = Color(0xFF0F172A); // Slate 900
+    const elektrikMavi = Color(0xFF2563EB); // Blue 600
+    const kremZemin = Color(0xFFF8FAFC); // Off-White / Cream background
+
     return MaterialApp(
-      title: 'BoksTakip',
+      title: 'BoksTakip PRO',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        colorSchemeSeed: Colors.deepOrange,
-        brightness: Brightness.dark,
+        scaffoldBackgroundColor: kremZemin,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: lacivertPrimary,
+          primary: lacivertPrimary,
+          secondary: elektrikMavi,
+          surface: Colors.white,
+          brightness: Brightness.light,
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: lacivertPrimary,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          centerTitle: false,
+        ),
+        cardTheme: CardThemeData(
+          color: Colors.white,
+          elevation: 2,
+          shadowColor: Colors.black.withValues(alpha: 0.06),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        ),
+        chipTheme: ChipThemeData(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
       ),
       home: const AnaEkran(),
     );
   }
 }
 
-// ============================================================ veri
+// ============================================================ VERİ MODELLERİ
 
 class Hareket {
   final int no;
@@ -53,7 +75,7 @@ class Hareket {
   int get guvenYuzde => (guven > 1 ? guven : guven * 100).round();
 }
 
-/// Kartla baglanti ve antrenman durumu.
+/// Kartla bağlantı ve antrenman yönetimi.
 class Cihaz extends ChangeNotifier {
   String adres = 'ws://192.168.4.1:81';
 
@@ -137,19 +159,19 @@ class Cihaz extends ChangeNotifier {
         if (hamAcik) gonder({'komut': 'ham', 'acik': true});
         notifyListeners();
       }).catchError((e) {
-        if (_kanal == kanal) _koptu('Baglanilamadi');
+        if (_kanal == kanal) _koptu('Bağlanılamadı');
       });
       _abone = kanal.stream.listen(
         _mesajGeldi,
         onError: (e) {
-          if (_kanal == kanal) _koptu('Baglanti hatasi');
+          if (_kanal == kanal) _koptu('Bağlantı hatası');
         },
         onDone: () {
-          if (_kanal == kanal) _koptu('Baglanti koptu');
+          if (_kanal == kanal) _koptu('Bağlantı koptu');
         },
       );
     } catch (e) {
-      _koptu('Gecersiz adres: $adres');
+      _koptu('Geçersiz adres: $adres');
     }
   }
 
@@ -246,7 +268,7 @@ class Cihaz extends ChangeNotifier {
   }
 }
 
-// ============================================================ ekran
+// ============================================================ ARAYÜZ (UI)
 
 class AnaEkran extends StatefulWidget {
   const AnaEkran({super.key});
@@ -281,7 +303,15 @@ class _AnaEkranState extends State<AnaEkran> {
     final yeni = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Kart adresi'),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.router_rounded, color: Color(0xFF0F172A)),
+            SizedBox(width: 10),
+            Text('Kart Bağlantı Adresi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+          ],
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -289,21 +319,36 @@ class _AnaEkranState extends State<AnaEkran> {
             TextField(
               controller: c,
               autofocus: true,
-              decoration: const InputDecoration(
+              style: const TextStyle(fontWeight: FontWeight.w600),
+              decoration: InputDecoration(
+                labelText: 'WebSocket Adresi',
                 hintText: 'ws://192.168.4.1:81',
+                prefixIcon: const Icon(Icons.link_rounded),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
               onSubmitted: (val) => Navigator.pop(ctx, val),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             const Text(
-              'Kart: ws://192.168.4.1:81\nSimulator: ws://<PC IP>:81\nAndroid emulator: ws://10.0.2.2:81',
-              style: TextStyle(fontSize: 12),
+              '• Gerçek Kart: ws://192.168.4.1:81\n• Simülatör (PC): ws://<PC-IP>:81\n• Emülatör: ws://10.0.2.2:81',
+              style: TextStyle(fontSize: 12, color: Color(0xFF64748B), height: 1.4),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgec')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Baglan')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Vazgeç', style: TextStyle(color: Color(0xFF64748B))),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, c.text),
+            icon: const Icon(Icons.check_rounded, size: 18),
+            label: const Text('Bağlan'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF2563EB),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
         ],
       ),
     );
@@ -320,33 +365,56 @@ class _AnaEkranState extends State<AnaEkran> {
       builder: (context, _) {
         return Scaffold(
           appBar: AppBar(
-            title: const Text('BoksTakip'),
-            actions: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Icon(
-                  cihaz.bagli ? Icons.wifi : Icons.wifi_off,
-                  color: cihaz.bagli ? Colors.greenAccent : Colors.redAccent,
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2563EB).withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.sports_mma_rounded, color: Color(0xFF3B82F6), size: 22),
                 ),
+                const SizedBox(width: 12),
+                const Text(
+                  'BOKS TAKİP',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.2,
+                    fontSize: 20,
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              _baglantiRozeti(),
+              IconButton(
+                icon: const Icon(Icons.settings_rounded, color: Colors.white70),
+                onPressed: _adresDegistir,
+                tooltip: 'Adres Ayarları',
               ),
-              IconButton(icon: const Icon(Icons.settings), onPressed: _adresDegistir),
+              const SizedBox(width: 4),
             ],
           ),
-          body: Padding(
-            padding: const EdgeInsets.all(12),
+          body: SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _baglantiSatiri(),
+                _baglantiBandi(),
+                const SizedBox(height: 16),
+                _antrenmanPaneli(),
+                const SizedBox(height: 16),
+                _sayilarGrid(),
+                if (cihaz.ozet != null) ...[
+                  const SizedBox(height: 16),
+                  _ozetKarti(cihaz.ozet!),
+                ],
+                const SizedBox(height: 20),
+                _hareketBasligi(),
                 const SizedBox(height: 8),
-                _kontrol(),
-                const SizedBox(height: 8),
-                _sayilar(),
-                if (cihaz.ozet != null) _ozetKarti(cihaz.ozet!),
-                const SizedBox(height: 4),
-                Text('Gelen hareketler (${cihaz.hareketler.length})',
-                    style: Theme.of(context).textTheme.titleSmall),
-                Expanded(child: _hareketListesi()),
+                _hareketListesi(),
               ],
             ),
           ),
@@ -355,146 +423,601 @@ class _AnaEkranState extends State<AnaEkran> {
     );
   }
 
-  Widget _baglantiSatiri() {
-    final String durum;
-    if (cihaz.bagli) {
-      if (!cihaz.durumGeldi) {
-        durum = 'Bagli - durum bekleniyor...';
-      } else {
-        durum = cihaz.sensor ? 'Bagli - sensor hazir' : 'Bagli - SENSOR YOK (kabloyu kontrol et)';
-      }
-    } else if (cihaz.baglaniyor) {
-      durum = 'Baglaniyor: ${cihaz.adres}';
-    } else {
-      durum = '${cihaz.hata ?? 'Bagli degil'} - yeniden deneniyor...';
-    }
-    return Row(
-      children: [
-        Expanded(child: Text(durum, style: const TextStyle(fontSize: 13))),
-        if (cihaz.bagli)
-          Row(children: [
-            Text(cihaz.hamA != null ? '${cihaz.hamA!.toStringAsFixed(2)} g' : 'canli',
-                style: const TextStyle(fontSize: 12)),
-            Switch(value: cihaz.hamAcik, onChanged: cihaz.hamAyarla),
-          ]),
-      ],
-    );
-  }
-
-  Widget _kontrol() {
-    if (cihaz.calisiyor) {
-      final kalan = (cihaz.sure - cihaz.gecen).clamp(0, cihaz.sure.toDouble());
-      final progress = cihaz.sure > 0 ? (cihaz.gecen / cihaz.sure).clamp(0.0, 1.0) : 0.0;
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(children: [
-            Text('${kalan.ceil()} sn', style: const TextStyle(fontSize: 40, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            LinearProgressIndicator(value: progress),
-            const SizedBox(height: 10),
-            FilledButton.icon(
-              onPressed: cihaz.durdur,
-              icon: const Icon(Icons.stop),
-              label: const Text('Durdur'),
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            ),
-          ]),
+  /// App Bar içinde sağ üstte mini bağlantı durumu göstergesi
+  Widget _baglantiRozeti() {
+    final bool bagli = cihaz.bagli;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: bagli ? const Color(0xFF10B981).withValues(alpha: 0.2) : const Color(0xFFEF4444).withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: bagli ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+          width: 1,
         ),
-      );
-    }
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(children: [
-          Wrap(
-            spacing: 8,
-            children: [15, 30, 60, 120, 180]
-                .map((s) => ChoiceChip(
-                      label: Text(s < 60 ? '$s sn' : '${s ~/ 60} dk'),
-                      selected: secilenSure == s,
-                      onSelected: (_) => setState(() => secilenSure = s),
-                    ))
-                .toList(),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: bagli ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+              shape: BoxShape.circle,
+            ),
           ),
-          const SizedBox(height: 10),
-          Row(children: [
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: cihaz.bagli && cihaz.sensor ? () => cihaz.baslat(secilenSure) : null,
-                icon: const Icon(Icons.play_arrow),
-                label: const Text('Baslat'),
-              ),
+          const SizedBox(width: 6),
+          Text(
+            bagli ? 'ÇEVRİMİÇİ' : 'ÇEVRİMDIŞI',
+            style: TextStyle(
+              color: bagli ? const Color(0xFF34D399) : const Color(0xFFF87171),
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 0.8,
             ),
-            const SizedBox(width: 8),
-            OutlinedButton(
-              onPressed: cihaz.bagli ? cihaz.kalibre : null,
-              child: const Text('Kalibre'),
-            ),
-          ]),
-        ]),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _sayilar() {
-    final s = cihaz.sayilar;
-    if (s.isEmpty) return const SizedBox.shrink();
-    return Wrap(
-      spacing: 8,
-      runSpacing: 6,
-      children: s.entries
-          .map((e) => Chip(
-                label: Text('${e.key.toUpperCase()}  ${e.value}',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-              ))
-          .toList(),
+  /// Ekranın üst kısmındaki bilgi bandı (Sensör durumu + Canlı İvme Akışı)
+  Widget _baglantiBandi() {
+    final String durumMetni;
+    final IconData iconData;
+    final Color durumRengi;
+
+    if (cihaz.bagli) {
+      if (!cihaz.durumGeldi) {
+        durumMetni = 'Bağlı - Durum alınıyor...';
+        iconData = Icons.sync_rounded;
+        durumRengi = const Color(0xFF2563EB);
+      } else if (cihaz.sensor) {
+        durumMetni = 'Sensör Hazır';
+        iconData = Icons.sensors_rounded;
+        durumRengi = const Color(0xFF059669);
+      } else {
+        durumMetni = 'SENSOR YOK (Kabloyu kontrol et)';
+        iconData = Icons.warning_amber_rounded;
+        durumRengi = const Color(0xFFD97706);
+      }
+    } else if (cihaz.baglaniyor) {
+      durumMetni = 'Bağlanıyor: ${cihaz.adres}';
+      iconData = Icons.wifi_find_rounded;
+      durumRengi = const Color(0xFF2563EB);
+    } else {
+      durumMetni = '${cihaz.hata ?? 'Bağlı Değil'} - Yeniden deneniyor...';
+      iconData = Icons.wifi_off_rounded;
+      durumRengi = const Color(0xFFDC2626);
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Icon(iconData, size: 20, color: durumRengi),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                durumMetni,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF1E293B),
+                ),
+              ),
+            ),
+            if (cihaz.bagli) ...[
+              Container(
+                height: 24,
+                width: 1,
+                color: const Color(0xFFE2E8F0),
+                margin: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    cihaz.hamA != null ? '${cihaz.hamA!.toStringAsFixed(2)} g' : 'Canlı İvme',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                  ),
+                  const SizedBox(width: 4),
+                  Transform.scale(
+                    scale: 0.8,
+                    child: Switch(
+                      value: cihaz.hamAcik,
+                      activeThumbColor: const Color(0xFF2563EB),
+                      onChanged: cihaz.hamAyarla,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
+  /// Antrenman Kontrol Kartı (Sayaç / Başlat / Durdur)
+  Widget _antrenmanPaneli() {
+    if (cihaz.calisiyor) {
+      final kalan = (cihaz.sure - cihaz.gecen).clamp(0, cihaz.sure.toDouble());
+      final progress = cihaz.sure > 0 ? (cihaz.gecen / cihaz.sure).clamp(0.0, 1.0) : 0.0;
+      final kalanDakika = (kalan / 60).floor();
+      final kalanSaniye = (kalan % 60).ceil();
+      final sureFormat = '${kalanDakika.toString().padLeft(2, '0')}:${kalanSaniye.toString().padLeft(2, '0')}';
+
+      return Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF0F172A).withValues(alpha: 0.25),
+              blurRadius: 16,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFEF4444),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  'ANTRENMAN SÜRÜYOR',
+                  style: TextStyle(
+                    color: Color(0xFF94A3B8),
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              sureFormat,
+              style: const TextStyle(
+                fontSize: 56,
+                fontWeight: FontWeight.w900,
+                color: Colors.white,
+                letterSpacing: 2,
+              ),
+            ),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 10,
+                backgroundColor: Colors.white12,
+                valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF2563EB)),
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: FilledButton.icon(
+                onPressed: cihaz.durdur,
+                icon: const Icon(Icons.stop_rounded, size: 22),
+                label: const Text(
+                  'ANTRENMANI DURDUR',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 1),
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFEF4444),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.timer_outlined, color: Color(0xFF2563EB), size: 20),
+                SizedBox(width: 8),
+                Text(
+                  'ANTRENMAN SÜRESİ SEÇİN',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF64748B),
+                    letterSpacing: 1,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [15, 30, 60, 120, 180].map((s) {
+                final secili = secilenSure == s;
+                final metin = s < 60 ? '$s sn' : '${s ~/ 60} dk';
+                return ChoiceChip(
+                  label: Text(metin),
+                  selected: secili,
+                  selectedColor: const Color(0xFF0F172A),
+                  backgroundColor: const Color(0xFFF1F5F9),
+                  labelStyle: TextStyle(
+                    color: secili ? Colors.white : const Color(0xFF334155),
+                    fontWeight: FontWeight.bold,
+                  ),
+                  onSelected: (_) => setState(() => secilenSure = s),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 48,
+                    child: FilledButton.icon(
+                      onPressed: cihaz.bagli && cihaz.sensor ? () => cihaz.baslat(secilenSure) : null,
+                      icon: const Icon(Icons.play_arrow_rounded, size: 24),
+                      label: const Text('BAŞLAT', style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1)),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF2563EB),
+                        disabledBackgroundColor: const Color(0xFFCBD5E1),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  height: 48,
+                  child: OutlinedButton.icon(
+                    onPressed: cihaz.bagli ? cihaz.kalibre : null,
+                    icon: const Icon(Icons.tune_rounded, size: 20),
+                    label: const Text('Kalibre', style: TextStyle(fontWeight: FontWeight.bold)),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF0F172A),
+                      side: const BorderSide(color: Color(0xFFCBD5E1)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Vuruş tipleri ve sayıları (JAB, KROSE vb. kartlar)
+  Widget _sayilarGrid() {
+    final s = cihaz.sayilar;
+    if (s.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'VURUŞ SAYILARI',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF64748B),
+            letterSpacing: 1,
+          ),
+        ),
+        const SizedBox(height: 8),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            childAspectRatio: 2.5,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+          ),
+          itemCount: s.length,
+          itemBuilder: (context, i) {
+            final entry = s.entries.elementAt(i);
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.02),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        entry.key.toUpperCase(),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                      const Text(
+                        'Hareket',
+                        style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF2563EB).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${entry.value}',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF2563EB),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  /// Antrenman bittiğinde çıkan özet kartı
   Widget _ozetKarti(Map<String, dynamic> o) {
     final sayilar = Map<String, dynamic>.from(o['sayilar'] ?? {});
     final guc = Map<String, dynamic>.from(o['ort_guc'] ?? {});
     final toplam = o['toplam'] ?? 0;
     final sure = o['sure'] ?? 0;
     final dakikada = o['dakikada'] ?? 0;
-    return Card(
-      color: Colors.blueGrey.shade900,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Antrenman bitti: $toplam hareket, $sure sn (dakikada $dakikada)',
-              style: const TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
-          ...sayilar.entries.map((e) {
-            final avgGuc = guc[e.key];
-            final gucText = avgGuc is num ? '${avgGuc.toStringAsFixed(1)} g' : '-';
-            return Text('${e.key.toUpperCase()}: ${e.value}   ort. guc $gucText');
-          }),
-        ]),
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0F172A),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFF334155)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.15),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.emoji_events_rounded, color: Color(0xFFF59E0B), size: 24),
+              SizedBox(width: 8),
+              Text(
+                'ANTRENMAN TAMAMLANDI',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 15,
+                  letterSpacing: 1,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1E293B),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _ozetMetrik('TOPLAM', '$toplam', 'Vuruş'),
+                Container(width: 1, height: 28, color: const Color(0xFF334155)),
+                _ozetMetrik('SÜRE', '$sure', 'Saniye'),
+                Container(width: 1, height: 28, color: const Color(0xFF334155)),
+                _ozetMetrik('HIZ', '$dakikada', 'Vuruş/dk'),
+              ],
+            ),
+          ),
+          if (sayilar.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const Text(
+              'Detaylı Güç Dağılımı:',
+              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            ...sayilar.entries.map((e) {
+              final avgGuc = guc[e.key];
+              final gucText = avgGuc is num ? '${avgGuc.toStringAsFixed(1)} g' : '-';
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      e.key.toUpperCase(),
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    Text(
+                      '${e.value} adet  •  Ort. Güç: $gucText',
+                      style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 12),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ],
       ),
     );
   }
 
+  Widget _ozetMetrik(String etiket, String deger, String birim) {
+    return Column(
+      children: [
+        Text(etiket, style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8), fontWeight: FontWeight.bold)),
+        const SizedBox(height: 2),
+        Text(deger, style: const TextStyle(fontSize: 18, color: Colors.white, fontWeight: FontWeight.w900)),
+        Text(birim, style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
+      ],
+    );
+  }
+
+  Widget _hareketBasligi() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        const Text(
+          'CANLI HAREKET AKIŞI',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF64748B),
+            letterSpacing: 1,
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0F172A),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            '${cihaz.hareketler.length} HAREKET',
+            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Canlı gelen hareketlerin listesi
   Widget _hareketListesi() {
     if (cihaz.hareketler.isEmpty) {
-      return Center(
-        child: Text(cihaz.calisiyor ? 'Hareket bekleniyor...' : 'Baslat\'a bas ve hareket et',
-            style: const TextStyle(color: Colors.grey)),
+      return Container(
+        height: 180,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.sports_mma_outlined, size: 48, color: Colors.grey.shade400),
+              const SizedBox(height: 10),
+              Text(
+                cihaz.calisiyor ? 'Hareket bekleniyor...' : 'Başlat\'a basın ve vuruş yapın',
+                style: const TextStyle(color: Color(0xFF64748B), fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
       );
     }
-    return ListView.builder(
+
+    return ListView.separated(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       itemCount: cihaz.hareketler.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
       itemBuilder: (context, i) {
         final h = cihaz.hareketler[i];
         final belirsiz = h.ad == 'belirsiz';
-        return ListTile(
-          dense: true,
-          leading: CircleAvatar(child: Text('${h.no}')),
-          title: Text(h.ad.toUpperCase(),
-              style: TextStyle(fontWeight: FontWeight.bold, color: belirsiz ? Colors.grey : null)),
-          subtitle: Text('${h.t.toStringAsFixed(1)} sn  -  ${h.guc.toStringAsFixed(1)} g'),
-          trailing: Text('%${h.guvenYuzde}'),
+
+        return Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: belirsiz ? const Color(0xFFE2E8F0) : const Color(0xFFCBD5E1)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.02),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            leading: CircleAvatar(
+              backgroundColor: belirsiz ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A),
+              foregroundColor: belirsiz ? const Color(0xFF64748B) : Colors.white,
+              child: Text('#${h.no}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            ),
+            title: Text(
+              h.ad.toUpperCase(),
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 14,
+                color: belirsiz ? const Color(0xFF94A3B8) : const Color(0xFF0F172A),
+              ),
+            ),
+            subtitle: Text(
+              '${h.t.toStringAsFixed(1)} sn  •  Güç: ${h.guc.toStringAsFixed(1)} g',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+            ),
+            trailing: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: belirsiz ? const Color(0xFFF1F5F9) : const Color(0xFF2563EB).withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                '%${h.guvenYuzde}',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontSize: 12,
+                  color: belirsiz ? const Color(0xFF64748B) : const Color(0xFF2563EB),
+                ),
+              ),
+            ),
+          ),
         );
       },
     );
