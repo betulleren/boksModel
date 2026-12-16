@@ -11,7 +11,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-void main() => runApp(const BoksApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const BoksApp());
+}
 
 class BoksApp extends StatelessWidget {
   const BoksApp({super.key});
