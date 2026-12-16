@@ -1,0 +1,61 @@
+# --- Python & Sanal Ortam ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+
+# --- Flutter & Dart (flutter_app) ---
+flutter_app/.dart_tool/
+flutter_app/.flutter-plugins
+flutter_app/.flutter-plugins-dependencies
+flutter_app/.packages
+flutter_app/.pub-preload-cache/
+flutter_app/.pub/
+flutter_app/build/
+flutter_app/**/*.g.dart
+flutter_app/**/*.freezed.dart
+
+# Android & iOS Derleme Dosyaları
+flutter_app/android/.gradle/
+flutter_app/android/captures/
+flutter_app/android/gradlew
+flutter_app/android/gradlew.bat
+flutter_app/android/local.properties
+flutter_app/android/**/GeneratedPluginRegistrant.java
+flutter_app/ios/Flutter/.last_build_id
+flutter_app/ios/Pods/
+flutter_app/ios/.symlinks/
+flutter_app/ios/Runner/GeneratedPluginRegistrant.*
+
+# --- Gömülü Yazılım / PlatformIO / Arduino (BoksCihaz) ---
+.pio/
+BoksCihaz/.pio/
+BoksCihaz/build/
+*.elf
+*.bin
+*.hex
+
+# --- IDE & İşletim Sistemi ---
+.vscode/
+.idea/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# --- Veri ve Büyük Model Dosyaları (İsteğe Bağlı) ---
+# Ham sensör verileri veya büyük ağırlık dosyaları repo boyutunu şişirirse başındaki # işaretini kaldır:
+ veri/*.csv
+ veri/*.json
+ model/*.h5
+ model/*.pt
+ model/*.onnx
