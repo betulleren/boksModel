@@ -75,6 +75,98 @@ class Hareket {
   int get guvenYuzde => (guven > 1 ? guven : guven * 100).round();
 }
 
+class AntrenmanKaydi {
+  final int no;
+  final DateTime baslangic;
+  final int hedefSure;
+  final List<Hareket> hareketler = [];
+  Map<String, dynamic>? ozet;
+
+  AntrenmanKaydi({
+    required this.no,
+    required this.baslangic,
+    required this.hedefSure,
+  });
+
+  bool get tamamlandi => ozet != null;
+
+  double get sureSn {
+    final s = ozet?['sure'];
+    if (s is num) return s.toDouble();
+    if (hareketler.isNotEmpty) return hareketler.first.t;
+    return 0;
+  }
+
+  int get toplamVurus {
+    final t = ozet?['toplam'];
+    if (t is num) return t.toInt();
+    return hareketler.length;
+  }
+
+  double get dakikada {
+    final d = ozet?['dakikada'];
+    if (d is num) return d.toDouble();
+    final s = sureSn;
+    return s > 0 ? toplamVurus / s * 60 : 0;
+  }
+
+  Map<String, int> get sayilar {
+    final ham = ozet?['sayilar'];
+    if (ham is Map) {
+      return ham.map((k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0));
+    }
+    final m = <String, int>{};
+    for (final h in hareketler) {
+      m[h.ad] = (m[h.ad] ?? 0) + 1;
+    }
+    return m;
+  }
+
+  Map<String, double> get ortGucDagilimi {
+    final ham = ozet?['ort_guc'];
+    if (ham is Map) {
+      return ham.map((k, v) => MapEntry(k.toString(), (v as num?)?.toDouble() ?? 0.0));
+    }
+    final toplam = <String, double>{};
+    final adet = <String, int>{};
+    for (final h in hareketler) {
+      toplam[h.ad] = (toplam[h.ad] ?? 0) + h.guc;
+      adet[h.ad] = (adet[h.ad] ?? 0) + 1;
+    }
+    return toplam.map((k, v) => MapEntry(k, v / (adet[k] ?? 1)));
+  }
+
+  double get genelOrtGuc {
+    if (hareketler.isNotEmpty) {
+      double top = 0;
+      for (final h in hareketler) {
+        top += h.guc;
+      }
+      return top / hareketler.length;
+    }
+    final s = sayilar;
+    final g = ortGucDagilimi;
+    double agirlikli = 0;
+    int adet = 0;
+    for (final e in s.entries) {
+      final ort = g[e.key];
+      if (ort != null && e.value > 0) {
+        agirlikli += ort * e.value;
+        adet += e.value;
+      }
+    }
+    return adet > 0 ? agirlikli / adet : 0;
+  }
+
+  double get enYuksekGuc {
+    double mx = 0;
+    for (final h in hareketler) {
+      if (h.guc > mx) mx = h.guc;
+    }
+    return mx;
+  }
+}
+
 /// Kartla bağlantı ve antrenman yönetimi.
 class Cihaz extends ChangeNotifier {
   String adres = 'ws://192.168.4.1:81';
@@ -96,9 +188,14 @@ class Cihaz extends ChangeNotifier {
   DateTime? baslangic;
   final List<Hareket> hareketler = [];
   Map<String, dynamic>? ozet;
+  final List<AntrenmanKaydi> antrenmanlar = [];
+  AntrenmanKaydi? _aktif;
 
   bool hamAcik = false;
   double? hamA;
+
+  bool get yenilenebilirVeriVar =>
+      hareketler.isNotEmpty || ozet != null || antrenmanlar.isNotEmpty;
 
   Map<String, int> get sayilar {
     final s = <String, int>{for (final c in siniflar) c: 0};
@@ -214,23 +311,46 @@ class Cihaz extends ChangeNotifier {
         final kartCalisiyor = m['calisiyor'] == true;
         if (kartCalisiyor && !calisiyor) {
           final g = (m['gecen'] as num?)?.toDouble() ?? 0;
-          baslangic = DateTime.now().subtract(Duration(milliseconds: (g * 1000).round()));
+          final bas = DateTime.now().subtract(Duration(milliseconds: (g * 1000).round()));
+          baslangic = bas;
+          if (_aktif == null) {
+            final yeni = AntrenmanKaydi(
+              no: antrenmanlar.length + 1,
+              baslangic: bas,
+              hedefSure: sure,
+            );
+            antrenmanlar.add(yeni);
+            _aktif = yeni;
+          }
         }
         calisiyor = kartCalisiyor;
         break;
       case 'basladi':
         calisiyor = true;
         sure = (m['sure'] as num?)?.toInt() ?? sure;
-        baslangic = DateTime.now();
+        final bas = DateTime.now();
+        baslangic = bas;
         hareketler.clear();
         ozet = null;
+        final yeni = AntrenmanKaydi(
+          no: antrenmanlar.length + 1,
+          baslangic: bas,
+          hedefSure: sure,
+        );
+        antrenmanlar.add(yeni);
+        _aktif = yeni;
         break;
       case 'hareket':
-        hareketler.insert(0, Hareket.json(m));
+        final h = Hareket.json(m);
+        hareketler.insert(0, h);
+        _aktif ??= _yeniAntrenmanBaslat();
+        _aktif!.hareketler.insert(0, h);
         break;
       case 'bitti':
         calisiyor = false;
         ozet = m;
+        _aktif?.ozet = m;
+        _aktif = null;
         break;
       case 'ham':
         hamA = (m['a'] as num?)?.toDouble();
@@ -259,6 +379,26 @@ class Cihaz extends ChangeNotifier {
     notifyListeners();
   }
 
+  AntrenmanKaydi _yeniAntrenmanBaslat() {
+    final yeni = AntrenmanKaydi(
+      no: antrenmanlar.length + 1,
+      baslangic: baslangic ?? DateTime.now(),
+      hedefSure: sure,
+    );
+    antrenmanlar.add(yeni);
+    return yeni;
+  }
+
+  /// Listelenen antrenmanları, hareketleri ve antrenman özetini temizler.
+  void temizle() {
+    if (!yenilenebilirVeriVar) return;
+    hareketler.clear();
+    ozet = null;
+    antrenmanlar.clear();
+    _aktif = null;
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _kapatildi = true;
@@ -281,78 +421,48 @@ class _AnaEkranState extends State<AnaEkran> {
   final cihaz = Cihaz();
   int secilenSure = 60;
   Timer? _saat;
+  final Set<int> _acikAntrenmanlar = {};
+  int _sonAcilanNo = 0;
 
   @override
   void initState() {
     super.initState();
+    cihaz.addListener(_cihazDegisti);
     cihaz.baglan();
     _saat = Timer.periodic(const Duration(milliseconds: 250), (_) {
       if (mounted && cihaz.calisiyor) setState(() {});
     });
   }
 
+  void _cihazDegisti() {
+    if (cihaz.antrenmanlar.isNotEmpty) {
+      final sonNo = cihaz.antrenmanlar.last.no;
+      if (sonNo > _sonAcilanNo) {
+        _sonAcilanNo = sonNo;
+        _acikAntrenmanlar.add(sonNo);
+      }
+    }
+  }
+
+  void _verileriTemizle() {
+    _acikAntrenmanlar.clear();
+    _sonAcilanNo = 0;
+    cihaz.temizle();
+  }
+
   @override
   void dispose() {
+    cihaz.removeListener(_cihazDegisti);
     _saat?.cancel();
     cihaz.dispose();
     super.dispose();
   }
 
   Future<void> _adresDegistir() async {
-    final c = TextEditingController(text: cihaz.adres);
     final yeni = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.router_rounded, color: Color(0xFF0F172A)),
-            SizedBox(width: 10),
-            Text('Kart Bağlantı Adresi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: c,
-              autofocus: true,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-              decoration: InputDecoration(
-                labelText: 'WebSocket Adresi',
-                hintText: 'ws://192.168.4.1:81',
-                prefixIcon: const Icon(Icons.link_rounded),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              onSubmitted: (val) => Navigator.pop(ctx, val),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              '• Gerçek Kart: ws://192.168.4.1:81\n• Simülatör (PC): ws://<PC-IP>:81\n• Emülatör: ws://10.0.2.2:81',
-              style: TextStyle(fontSize: 12, color: Color(0xFF64748B), height: 1.4),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Vazgeç', style: TextStyle(color: Color(0xFF64748B))),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(ctx, c.text),
-            icon: const Icon(Icons.check_rounded, size: 18),
-            label: const Text('Bağlan'),
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF2563EB),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-          ),
-        ],
-      ),
+      builder: (ctx) => _AdresDialog(mevcutAdres: cihaz.adres),
     );
-    c.dispose();
     if (yeni != null && yeni.trim().isNotEmpty) {
       cihaz.baglan(yeni);
     }
@@ -412,9 +522,9 @@ class _AnaEkranState extends State<AnaEkran> {
                   _ozetKarti(cihaz.ozet!),
                 ],
                 const SizedBox(height: 20),
-                _hareketBasligi(),
+                _antrenmanlarBasligi(),
                 const SizedBox(height: 8),
-                _hareketListesi(),
+                _antrenmanListesi(),
               ],
             ),
           ),
@@ -907,12 +1017,13 @@ class _AnaEkranState extends State<AnaEkran> {
     );
   }
 
-  Widget _hareketBasligi() {
+  Widget _antrenmanlarBasligi() {
+    final veriVar = cihaz.yenilenebilirVeriVar;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         const Text(
-          'CANLI HAREKET AKIŞI',
+          'ANTRENMANLAR & ANALİZ',
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.bold,
@@ -920,24 +1031,42 @@ class _AnaEkranState extends State<AnaEkran> {
             letterSpacing: 1,
           ),
         ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0F172A),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Text(
-            '${cihaz.hareketler.length} HAREKET',
-            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-          ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton.icon(
+              onPressed: veriVar ? _verileriTemizle : null,
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Yenile', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFF2563EB),
+                disabledForegroundColor: const Color(0xFF94A3B8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0F172A),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '${cihaz.antrenmanlar.length} ANTRENMAN',
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
 
-  /// Canlı gelen hareketlerin listesi
-  Widget _hareketListesi() {
-    if (cihaz.hareketler.isEmpty) {
+  /// Antrenman 1, 2, 3... şeklinde sıralı antrenman ve analiz listesi
+  Widget _antrenmanListesi() {
+    if (cihaz.antrenmanlar.isEmpty) {
       return Container(
         height: 180,
         decoration: BoxDecoration(
@@ -952,7 +1081,10 @@ class _AnaEkranState extends State<AnaEkran> {
               Icon(Icons.sports_mma_outlined, size: 48, color: Colors.grey.shade400),
               const SizedBox(height: 10),
               Text(
-                cihaz.calisiyor ? 'Hareket bekleniyor...' : 'Başlat\'a basın ve vuruş yapın',
+                cihaz.calisiyor
+                    ? 'Antrenman sürüyor, hareket bekleniyor...'
+                    : 'Başlat\'a basın, her antrenman burada sırayla analiz edilir',
+                textAlign: TextAlign.center,
                 style: const TextStyle(color: Color(0xFF64748B), fontWeight: FontWeight.w600),
               ),
             ],
@@ -964,62 +1096,335 @@ class _AnaEkranState extends State<AnaEkran> {
     return ListView.separated(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      itemCount: cihaz.hareketler.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (context, i) {
-        final h = cihaz.hareketler[i];
-        final belirsiz = h.ad == 'belirsiz';
+      itemCount: cihaz.antrenmanlar.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (context, i) => _antrenmanKarti(cihaz.antrenmanlar[i]),
+    );
+  }
 
-        return Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: belirsiz ? const Color(0xFFE2E8F0) : const Color(0xFFCBD5E1)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.02),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
-            ],
+  Widget _antrenmanKarti(AntrenmanKaydi a) {
+    final acik = _acikAntrenmanlar.contains(a.no);
+    final aktifMi = cihaz.calisiyor && !a.tamamlandi;
+    final sure = aktifMi ? cihaz.gecen : a.sureSn;
+    final hiz = sure > 0 ? a.toplamVurus / sure * 60 : a.dakikada;
+    final sayilar = a.sayilar;
+    final ortGuc = a.ortGucDagilimi;
+    final saatStr =
+        '${a.baslangic.hour.toString().padLeft(2, '0')}:${a.baslangic.minute.toString().padLeft(2, '0')}:${a.baslangic.second.toString().padLeft(2, '0')}';
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: aktifMi ? const Color(0xFF2563EB) : const Color(0xFFE2E8F0),
+          width: aktifMi ? 1.5 : 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            leading: CircleAvatar(
-              backgroundColor: belirsiz ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A),
-              foregroundColor: belirsiz ? const Color(0xFF64748B) : Colors.white,
-              child: Text('#${h.no}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-            ),
-            title: Text(
-              h.ad.toUpperCase(),
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 14,
-                color: belirsiz ? const Color(0xFF94A3B8) : const Color(0xFF0F172A),
-              ),
-            ),
-            subtitle: Text(
-              '${h.t.toStringAsFixed(1)} sn  •  Güç: ${h.guc.toStringAsFixed(1)} g',
-              style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-            ),
-            trailing: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: belirsiz ? const Color(0xFFF1F5F9) : const Color(0xFF2563EB).withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                '%${h.guvenYuzde}',
-                style: TextStyle(
-                  fontWeight: FontWeight.w900,
-                  fontSize: 12,
-                  color: belirsiz ? const Color(0xFF64748B) : const Color(0xFF2563EB),
-                ),
+        ],
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => setState(() {
+              if (acik) {
+                _acikAntrenmanlar.remove(a.no);
+              } else {
+                _acikAntrenmanlar.add(a.no);
+              }
+            }),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: aktifMi ? const Color(0xFF2563EB) : const Color(0xFF0F172A),
+                    foregroundColor: Colors.white,
+                    child: Text('${a.no}', style: const TextStyle(fontWeight: FontWeight.w900)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              'Antrenman ${a.no}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                                color: Color(0xFF0F172A),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: aktifMi
+                                    ? const Color(0xFF2563EB).withValues(alpha: 0.12)
+                                    : const Color(0xFF10B981).withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                aktifMi ? 'SÜRÜYOR' : 'TAMAMLANDI',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: aktifMi ? const Color(0xFF2563EB) : const Color(0xFF059669),
+                                ),
+                              ),
+                            ),
+                            const Spacer(),
+                            Text(
+                              saatStr,
+                              style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${a.toplamVurus} vuruş • ${sure.toStringAsFixed(1)} sn • ${hiz.toStringAsFixed(1)}/dk • Ort ${a.genelOrtGuc.toStringAsFixed(1)} g',
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    acik ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                    color: const Color(0xFF64748B),
+                  ),
+                ],
               ),
             ),
           ),
-        );
-      },
+          if (acik) ...[
+            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _analizMetrik('TOPLAM', '${a.toplamVurus}', 'vuruş'),
+                        _analizMetrik('SÜRE', sure.toStringAsFixed(1), 'sn'),
+                        _analizMetrik('TEMPO', hiz.toStringAsFixed(1), 'vuruş/dk'),
+                        _analizMetrik(
+                          'ORT. GÜÇ',
+                          a.genelOrtGuc > 0 ? a.genelOrtGuc.toStringAsFixed(1) : '-',
+                          'g',
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (sayilar.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Vuruş Dağılımı & Güç Analizi',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
+                    ),
+                    const SizedBox(height: 8),
+                    ...sayilar.entries.map((e) {
+                      final oran = a.toplamVurus > 0 ? e.value / a.toplamVurus : 0.0;
+                      final guc = ortGuc[e.key];
+                      final gucStr = guc != null && guc > 0 ? '${guc.toStringAsFixed(1)} g' : '-';
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  e.key.toUpperCase(),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF0F172A),
+                                  ),
+                                ),
+                                Text(
+                                  '${e.value} adet (%${(oran * 100).round()}) • Ort: $gucStr',
+                                  style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                value: oran.clamp(0.0, 1.0),
+                                minHeight: 6,
+                                backgroundColor: const Color(0xFFE2E8F0),
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  e.key == 'belirsiz' ? const Color(0xFF94A3B8) : const Color(0xFF2563EB),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                  if (a.hareketler.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Hareket Akışı (${a.hareketler.length})',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
+                    ),
+                    const SizedBox(height: 6),
+                    ...a.hareketler.map((h) {
+                      final belirsiz = h.ad == 'belirsiz';
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Row(
+                          children: [
+                            Text(
+                              '#${h.no}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              h.ad.toUpperCase(),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: belirsiz ? const Color(0xFF94A3B8) : const Color(0xFF0F172A),
+                              ),
+                            ),
+                            const Spacer(),
+                            Text(
+                              '${h.t.toStringAsFixed(1)} sn • ${h.guc.toStringAsFixed(1)} g • %${h.guvenYuzde}',
+                              style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ] else
+                    const Padding(
+                      padding: EdgeInsets.only(top: 10),
+                      child: Text(
+                        'Bu antrenmanda henüz algılanan vuruş yok.',
+                        style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _analizMetrik(String etiket, String deger, String birim) {
+    return Column(
+      children: [
+        Text(etiket, style: const TextStyle(fontSize: 10, color: Color(0xFF64748B), fontWeight: FontWeight.bold)),
+        const SizedBox(height: 2),
+        Text(deger, style: const TextStyle(fontSize: 15, color: Color(0xFF0F172A), fontWeight: FontWeight.w900)),
+        Text(birim, style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8))),
+      ],
+    );
+  }
+}
+
+class _AdresDialog extends StatefulWidget {
+  final String mevcutAdres;
+
+  const _AdresDialog({required this.mevcutAdres});
+
+  @override
+  State<_AdresDialog> createState() => _AdresDialogState();
+}
+
+class _AdresDialogState extends State<_AdresDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.mevcutAdres);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Row(
+        children: [
+          Icon(Icons.router_rounded, color: Color(0xFF0F172A)),
+          SizedBox(width: 10),
+          Text('Kart Bağlantı Adresi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+            decoration: InputDecoration(
+              labelText: 'WebSocket Adresi',
+              hintText: 'ws://192.168.4.1:81',
+              prefixIcon: const Icon(Icons.link_rounded),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onSubmitted: (val) => Navigator.pop(context, val),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            '• Gerçek Kart: ws://192.168.4.1:81\n• Simülatör (PC): ws://<PC-IP>:81\n• Emülatör: ws://10.0.2.2:81',
+            style: TextStyle(fontSize: 12, color: Color(0xFF64748B), height: 1.4),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Vazgeç', style: TextStyle(color: Color(0xFF64748B))),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.pop(context, _controller.text),
+          icon: const Icon(Icons.check_rounded, size: 18),
+          label: const Text('Bağlan'),
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF2563EB),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        ),
+      ],
     );
   }
 }
