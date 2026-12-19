@@ -6,7 +6,7 @@ Desteklenen hareketler veri toplama sürecinde eklenen sınıflara göre değiş
 
 ## Rapor
 
-Projenin teknik ve deneysel içeriği IEEE bildiri formatında hazırlanmıştır: [boksmodel_raporu](./boksmodel_raporu.md)
+Projenin teknik ve deneysel içeriği IEEE bildiri formatında hazırlanmıştır: [BoksModel Raporu](./BoksModel_rapor.docx)
 
 ## Özellikler
 
