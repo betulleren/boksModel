@@ -4,6 +4,10 @@ Boks hareketlerini ivmeölçer ve jiroskop verileriyle tanıyan uçtan uca bir s
 
 Desteklenen hareketler veri toplama sürecinde eklenen sınıflara göre değişir. Varsayılan örnek sınıflar: `jab`, `duz`, `krose`, `aparkat` ve `bosta`.
 
+## Rapor
+
+Projenin teknik ve deneysel içeriği IEEE bildiri formatında hazırlanmıştır: [BoksModel IEEE Raporu](./BoksModel_IEEE_Raporu.md)
+
 ## Özellikler
 
 - MPU6050'ten 100 Hz ivme ve jiroskop verisi toplama
