@@ -1,0 +1,26 @@
+{
+ "kisi": "ali",
+ "hareket": "karisik",
+ "kol": "sag",
+ "tarih": "20261217_153244",
+ "hz": 100,
+ "isaretler": [
+  151,
+  508,
+  859,
+  1186
+ ],
+ "ornek_sayisi": 1636,
+ "arama_sn": 2.0,
+ "yercekimi": [
+  -0.8385797739028931,
+  -0.5386727452278137,
+  0.08133603632450104
+ ],
+ "etiketler": [
+  "jab",
+  "jab",
+  "aparkat",
+  "krose"
+ ]
+}

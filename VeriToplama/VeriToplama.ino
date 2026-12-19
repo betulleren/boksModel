@@ -11,6 +11,14 @@
 
 #include <Wire.h>
 
+// 'USB CDC On Boot' kapali unutulsa bile USB'den konus (aksi halde bilgisayar cevap alamaz)
+#if ARDUINO_USB_MODE && !ARDUINO_USB_CDC_ON_BOOT
+  #include <HWCDC.h>
+  HWCDC UsbSeri;
+  #undef Serial
+  #define Serial UsbSeri
+#endif
+
 const int PINLER[2] = {8, 9};
 int sdaPin = -1, sclPin = -1;
 int mpu = 0x68;
@@ -128,6 +136,9 @@ void loop() {
     if (c == 'b' && sensorVar) {
       akis = true; sira = 0; baslangicMs = millis(); sonUs = micros();
       Serial.println("# BASLADI");
+    } else if (c == 'b') {
+      // Sessiz kalma: bilgisayar neden baslamadigini gorsun
+      Serial.println("# HATA: MPU bulunamadi. Kablolari kontrol et, sonra karti USB'den cikarip tak.");
     } else if (c == 's') {
       akis = false; Serial.println("# DURDU");
     } else if (c == 'k' && sensorVar) {
@@ -146,6 +157,25 @@ void loop() {
 
   float v[6];
   if (!olcum(v)) { hataSay++; return; }
+
+  // Besleme kablosu bir an koparsa sensor uyku halinde acilir ve ivme hep tam 0 gelir.
+  // O olcumleri gonderme, sensoru yeniden ayarla ve bilgisayara haber ver.
+  static int sifirSay = 0;
+  static uint32_t sonUyari = 0;
+  if (v[0] == 0 && v[1] == 0 && v[2] == 0) {
+    sira++; hataSay++;
+    if (++sifirSay >= 3) {
+      sifirSay = 0;
+      sensorAyarla();
+      if (sonUyari == 0 || millis() - sonUyari > 1000) {
+        sonUyari = millis();
+        Serial.println("# HATA: Sensorun elektrigi kesildi (VCC/GND kablosu temassiz). Yeniden uyandirildi.");
+      }
+    }
+    return;
+  }
+  sifirSay = 0;
+
   Serial.printf("D,%lu,%lu,%.3f,%.3f,%.3f,%.1f,%.1f,%.1f\n",
                 sira++, millis() - baslangicMs, v[0], v[1], v[2], v[3], v[4], v[5]);
 }
