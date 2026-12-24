@@ -8,6 +8,15 @@
 // Kutuphane: WebSockets (Markus Sattler)
 // Baglanti: 3V3->VCC, GND->GND, 8->SDA, 9->SCL (ters takildiysa kendisi bulur)
 // Model: model_veri.h (python karta_aktar.py ile uretilir)
+//
+// ESP32 HABERLESME AKISI:
+//   1) ESP32 "BoksTakip" adiyla Wi-Fi erisim noktasi (AP) olusturur.
+//   2) Telefon/bilgisayar bu aga baglanir ve 192.168.4.1 adresini kullanir.
+//   3) 80 portundaki HTTP sunucusu test sayfasini, 81 portundaki WebSocket sunucusu
+//      uygulama mesajlarini tasir. HTTP sayfasindaki JavaScript ws://192.168.4.1:81 adresine baglanir.
+//   4) Istemci {"komut":"..."} JSON'i gonderir; wsOlay() bunlari yorumlar.
+//   5) ESP32 gonder() fonksiyonuyla JSON mesajlarini tum bagli istemcilere broadcast eder.
+//   Wi-Fi, USB seri port yerine uygulama haberlesmesi icin kullanilir; '#' satirlari USB log/icindir.
 
 #include <Wire.h>
 #include <WiFi.h>
@@ -17,6 +26,7 @@
 
 struct Tepe { uint32_t i; float a; };   // algilanan ivme tepesi: ornek sirasi ve gucu (g)
 
+// AP ve haberlesme ayarlari; telefon bu ayarlarla karta baglanir.
 const char* AP_ADI = "BoksTakip";
 const char* AP_SIFRE = "boks1234";
 const int PROTOKOL_SURUM = 1;
@@ -26,12 +36,14 @@ WebServer web(80);
 WebSocketsServer ws(81);
 
 // ============================================================ sensor
+// PINLER[sda/scl] denenir; kartin farkli baglantilarinda adres ve pin yonu otomatik bulunur.
 const int PINLER[2] = {8, 9};
 int mpu = 0x68;
 bool sensorVar = false;
 float gyroOfset[3] = {0, 0, 0};
 
 void hatKurtar(int sda, int scl) {
+  // I2C hattinda takili kalmis saat/veri durumunu temizlemek icin saat sinyali uretir.
   pinMode(sda, INPUT_PULLUP);
   pinMode(scl, OUTPUT_OPEN_DRAIN);
   digitalWrite(scl, HIGH); delayMicroseconds(5);
@@ -58,6 +70,7 @@ bool oku(uint8_t reg, uint8_t* buf, int n) {
 }
 
 bool sensorBul() {
+  // Her iki SDA/SCL yonunu ve olasi I2C adreslerini sirayla dener.
   for (int deneme = 0; deneme < 5; deneme++) {
     for (int s = 0; s < 2; s++) {
       int sda = PINLER[s], scl = PINLER[1 - s];
@@ -80,6 +93,7 @@ bool sensorBul() {
 }
 
 void sensorAyarla() {   // VeriToplama ile AYNI ayarlar (model bu verilerle egitildi)
+  // Cihazi sifirlayip egitim verisiyle ayni olcum araligi ve filtre ayarlarina getirir.
   yaz(0x6B, 0x80); delay(100);
   yaz(0x6B, 0x01);
   yaz(0x1A, 0x03);   // ~44 Hz filtre
@@ -92,6 +106,7 @@ void sensorAyarla() {   // VeriToplama ile AYNI ayarlar (model bu verilerle egit
 bool olcum(float* v, bool ofsetUygula = true) {
   uint8_t b[14];
   if (!oku(0x3B, b, 14)) return false;
+  // Ilk alt register ivmeyi, sonraki alt register jiroskopu tasir.
   for (int i = 0; i < 3; i++) v[i] = (int16_t)(b[2 * i] << 8 | b[2 * i + 1]) / 2048.0f;
   for (int i = 0; i < 3; i++) {
     v[3 + i] = (int16_t)(b[8 + 2 * i] << 8 | b[9 + 2 * i]) / 16.4f;
@@ -101,6 +116,7 @@ bool olcum(float* v, bool ofsetUygula = true) {
 }
 
 void kalibre() {
+  // Hareket yokken jiroskop ortalamasini ofset olarak alir.
   float top[3] = {0, 0, 0}; int n = 0;
   for (int i = 0; i < 200; i++) {
     float v[6];
@@ -112,6 +128,7 @@ void kalibre() {
 }
 
 // ============================================================ ozellikler + model (ortak.py ile AYNI)
+// Ozellik penceresi M_ONCE oncesi ve M_SONRA sonrasi ornekleri kapsar.
 const int PEN = M_ONCE + M_SONRA;   // 100
 
 static float sirala_tmp[PEN];
@@ -171,6 +188,7 @@ void ozellikCikar(const float w[][6], float* f) {
 }
 
 void tahmin(const float* f, float* olas) {
+  // Orman modelindeki her agacin olasiliklarini toplar ve agac sayisina boler.
   for (int c = 0; c < M_NC; c++) olas[c] = 0;
   for (int t = 0; t < M_NT; t++) {
     int32_t n = M_AGAC_BAS[t];
@@ -182,6 +200,7 @@ void tahmin(const float* f, float* olas) {
 }
 
 // ============================================================ antrenman durumu
+// calisiyor: zamanli oturum aktif mi; testModu: sensor yerine seri port verisi mi kullaniliyor.
 bool calisiyor = false;
 bool testModu = false;
 bool hamAcik = false;
@@ -191,12 +210,13 @@ int hareketNo = 0;
 int sayilar[M_NC + 1];          // son eleman: belirsiz
 float gucTop[M_NC + 1];
 
-// halka tampon
+// Halka tampon belirli bir ornek sayisindan sonra eskilerin uzerine yazilir; tepeleri siniflandirmak icin pencere saglar.
 const int HALKA = 512;
 float halka[HALKA][6];
 float halkaA[HALKA];
 
 // akan tepe algilayici (ortak.tepeler ile ayni kurallar)
+// Aktif segmentteki en yuksek ivme, bekleyen tepe havuzu ve son tepin kesinlesme durumu.
 bool segIcinde = false;
 uint32_t segBas = 0, segMaxI = 0;
 float segMaxA = 0;
@@ -205,18 +225,21 @@ bool sonVar = false; Tepe son;   // python'daki idx[-1]
 bool sonKesin = false;           // son tepe artik degistirilemez mi
 
 void gonder(const String& s) {
+  // ESP32 -> bagli istemciler: hareket, durum, basladi/bitti ve hata mesajlari bu kanaldan gider.
   ws.broadcastTXT(s.c_str(), s.length());
 }
 
 const char* etiketAdi(int c) { return c < M_NC ? M_SINIFLAR[c] : "belirsiz"; }
 
 void sifirla() {
+  // Yeni oturum ve tepe algilama verilerini ilk durumuna dondurur.
   ornekNo = 0; hareketNo = 0;
   segIcinde = false; bekN = 0; sonVar = false; sonKesin = false;
   for (int c = 0; c <= M_NC; c++) { sayilar[c] = 0; gucTop[c] = 0; }
 }
 
 String durumJson() {
+  // Yeni baglanan istemcinin anlik sensor, model ve oturum bilgisini almasini saglar.
   String s = "{\"tip\":\"durum\",\"surum\":" + String(PROTOKOL_SURUM) + ",\"model\":\"" MODEL_SURUM "\",\"sensor\":";
   s += sensorVar ? "true" : "false";
   s += ",\"calisiyor\":"; s += calisiyor ? "true" : "false";
@@ -236,6 +259,7 @@ String durumJson() {
 void tepeyiSiniflandir(const Tepe& t) {
   // pencere: t.i - ONCE ... t.i + SONRA - 1 ; kaydin basina tasiyorsa atla (python ile ayni)
   if (t.i < (uint32_t)M_ONCE) return;
+  // Tepe etrafindaki sabit pencereden model ozelliklerini cikartir.
   static float w[PEN][6];
   for (int j = 0; j < PEN; j++) {
     uint32_t idx = t.i - M_ONCE + j;
@@ -254,6 +278,7 @@ void tepeyiSiniflandir(const Tepe& t) {
     Serial.printf("H,%lu,%s,%.4f,%.2f\n", t.i, M_SINIFLAR[en], guven, t.a);
   }
   if (en == M_BOSTA) return;
+  // Dusuk guvenli tahmin "belirsiz" sinifina aktarilir.
   int etiket = (guven < GUVEN_ESIGI) ? M_NC : en;
   hareketNo++;
   sayilar[etiket]++; gucTop[etiket] += t.a;
@@ -267,6 +292,7 @@ void tepeyiSiniflandir(const Tepe& t) {
 }
 
 void segmentBitti() {
+  // Bir esik segmenti bitti; maksimumu bekleyen teplere ekler ve minimum ara kontrolunu uygular.
   Tepe k = {segMaxI, segMaxA};
   if (!sonVar || k.i - son.i >= (uint32_t)M_MIN_ARA) {
     if (bekN < 8) bekleyen[bekN++] = k;
@@ -282,10 +308,12 @@ void segmentBitti() {
 // her yeni ornekte cagrilir (sensorden ya da test modunda seri porttan)
 void ornekIsle(const float* v) {
   uint32_t i = ornekNo++;
+  // Yeni olcumu hem halka tamponuna hem ivme buyuklugune kaydeder.
   memcpy(halka[i % HALKA], v, 6 * sizeof(float));
   float a = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
   halkaA[i % HALKA] = a;
 
+  // Esigi gecen ardisik ornekler bir segment; segment sonundaki maksimum tepe adayi olur.
   if (a > M_ESIK_G) {
     if (!segIcinde) { segIcinde = true; segBas = i; segMaxI = i; segMaxA = a; }
     else if (a > segMaxA) { segMaxI = i; segMaxA = a; }
@@ -308,6 +336,7 @@ void ornekIsle(const float* v) {
 }
 
 void baslat(uint32_t sureSn) {
+  // Sayaclari temizler, oturum zamanini baslatir ve tum istemcilere bildirir.
   sifirla();
   sureMs = sureSn * 1000;
   baslangicMs = millis();
@@ -318,6 +347,7 @@ void baslat(uint32_t sureSn) {
 }
 
 void bitir() {
+  // Oturumu kapatir, hareket/toplam/guc ozeti olusturur ve WebSocket uzerinden gonderir.
   if (!calisiyor) return;
   calisiyor = false;
   float sure = (millis() - baslangicMs) / 1000.0f;
@@ -341,6 +371,7 @@ void bitir() {
 
 // ============================================================ WebSocket
 String alanAl(const String& js, const char* ad) {   // basit JSON alan okuyucu
+  // ArduinoJSON kullanmamak icin metinsel komutlarda verilen alan adini arar.
   String anahtar = String("\"") + ad + "\"";
   int p = js.indexOf(anahtar);
   if (p < 0) return "";
@@ -359,11 +390,14 @@ String alanAl(const String& js, const char* ad) {   // basit JSON alan okuyucu
 void wsOlay(uint8_t no, WStype_t tip, uint8_t* veri, size_t uzunluk) {
   if (tip == WStype_CONNECTED) {
     Serial.printf("# Uygulama baglandi (%u)\n", no);
+    // Yeni istemcinin dogru aninda model/sensor/antrenman durumunu almasi icin durum JSON'i gonderilir.
     String s = durumJson();
     ws.sendTXT(no, s.c_str(), s.length());
   } else if (tip == WStype_DISCONNECTED) {
     Serial.printf("# Uygulama ayrildi (%u)\n", no);
   } else if (tip == WStype_TEXT) {
+    // Taninan komutlari antrenman, durum, ham veri ve kalibrasyon islemlerine yonlendirir.
+    // Istemci -> ESP32: metin WebSocket mesajini String'e cevir, JSON alanlarini alanAl() ile oku.
     String m((const char*)veri, uzunluk);
     String komut = alanAl(m, "komut");
     if (komut == "baslat") {
@@ -390,6 +424,7 @@ void wsOlay(uint8_t no, WStype_t tip, uint8_t* veri, size_t uzunluk) {
 }
 
 // ============================================================ test sayfasi
+// Bu HTML/JavaScript icerigi karta gomulur; tarayici WebSocket'e baglanarak komut gonderir ve mesajlari goruntuler.
 const char SAYFA[] PROGMEM = R"HTML(<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>BoksCihaz test</title>
 <style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:0;padding:14px}
@@ -420,6 +455,7 @@ bag();
 // "TEST" -> test modu (sensor yerine seri porttan ornek), "S,ax,ay,az,gx,gy,gz" ornek, "END" bitir
 String seriSatir;
 void seriIsle() {
+  // Yeni satirlari biriktirir ve TEST/S/END/i komutlarini yorumlar.
   while (Serial.available()) {
     char ch = Serial.read();
     if (ch == '\n') {
@@ -447,6 +483,7 @@ void seriIsle() {
 
 // ============================================================ kurulum ve dongu
 void setup() {
+  // Startup sirasi: seri port -> sensor -> Wi-Fi/AP -> HTTP/WebSocket servisleri.
   setCpuFrequencyMhz(80);          // az isinma; Wi-Fi icin yeterli
   Serial.setRxBufferSize(8192);
   Serial.begin(115200);
@@ -458,12 +495,16 @@ void setup() {
   if (sensorVar) { sensorAyarla(); kalibre(); }
   else Serial.println("# HATA: MPU bulunamadi");
 
+  // Erisim noktasi modu: ESP32'nin IP adresi varsayilan olarak 192.168.4.1 olur.
   WiFi.mode(WIFI_AP);
   WiFi.softAP(AP_ADI, AP_SIFRE);
   WiFi.setTxPower(WIFI_POWER_8_5dBm);   // yakin mesafe icin yeterli, daha az isinir
   Serial.printf("# Wi-Fi: %s -> ws://%s:81  http://%s\n", AP_ADI,
                 WiFi.softAPIP().toString().c_str(), WiFi.softAPIP().toString().c_str());
 
+  // Ayri portlarda iki servis acilir:
+  // 80: tarayicinin test arayuzunu HTTP ile yukledigi port;
+  // 81: WebSocketServer; JSON komut ve bildirimlerinin aktigi port.
   web.on("/", [] { web.send_P(200, "text/html", SAYFA); });
   web.begin();
   ws.begin();
@@ -472,6 +513,7 @@ void setup() {
 }
 
 void loop() {
+  // WebSocket baglantilarini ve HTTP istegini devam ettirmeye yarayan servis donguleridir.
   ws.loop();
   web.handleClient();
   seriIsle();
@@ -479,17 +521,19 @@ void loop() {
   static uint32_t sonUs = 0, hamSay = 0;
   if (testModu || !sensorVar) { delay(1); return; }
   uint32_t simdi = micros();
-  if (simdi - sonUs < 10000) return;          // 100 Hz
+  if (simdi - sonUs < 10000) return;          // 100 Hz hedef ornekleme araligi
   sonUs += 10000;
   if (simdi - sonUs > 100000) sonUs = simdi;
 
   float v[6];
   if (!olcum(v)) return;
   if (calisiyor) {
+    // Aktif oturumda olcum tepe algilamaya ve pencere siniflandirmasina aktarilir.
     ornekIsle(v);
     if (millis() - baslangicMs >= sureMs) bitir();
   }
   if (hamAcik && ws.connectedClients() > 0 && ++hamSay % 4 == 0) {
+    // Ham veri istegi acikken her dort 100 Hz olcumde bir paket gonderir (yaklasik 25 Hz).
     char buf[150];
     snprintf(buf, sizeof(buf), "{\"tip\":\"ham\",\"ax\":%.2f,\"ay\":%.2f,\"az\":%.2f,\"gx\":%.1f,\"gy\":%.1f,\"gz\":%.1f,\"a\":%.2f}",
              v[0], v[1], v[2], v[3], v[4], v[5], sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));

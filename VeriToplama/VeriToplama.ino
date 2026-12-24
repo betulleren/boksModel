@@ -8,6 +8,13 @@
 //   b = akisi baslat   s = durdur   k = jiroskop kalibrasyonu (sensoru masaya koy)   i = bilgi
 // Veri satiri: D,sira,ms,ax,ay,az,gx,gy,gz   (ivme: g, jiroskop: derece/sn)
 // Bilgi satirlari '#' ile baslar.
+//
+// BILGISAYAR-ESP32 HABERLESmesi:
+//   veri/ortak.py icindeki Kart sinifi USB serisini 115200 baud ile acar.
+//   Bilgisayar tek karakter komutlari gonderir ('b', 's', 'k', 'i'); ESP32 'D,...'
+//   satirlari geri gonderir. D satirlarindaki sira ve ms bilgisayardaki kayit yonetimi icindir.
+//   b komutu akis=true yapar ve s komutu akisi durdurur. Bilgisayar D satirlarini sadece
+//   kayit penceresinde okuyup CSV'ye yazar. '#' ile baslayan satirlar insanlar/loglar icindir.
 
 #include <Wire.h>
 
@@ -117,6 +124,7 @@ void bilgi() {
 
 void setup() {
   setCpuFrequencyMhz(80);        // daha az isinma; 100 Hz okuma icin fazlasiyla yeterli
+  // Bilgisayar tarafindaki pyserial acilisi da 115200 baud ile eslesmelidir.
   Serial.begin(115200);
   delay(1500);
   sensorVar = sensorBul();
@@ -131,10 +139,13 @@ void setup() {
 }
 
 void loop() {
+  // Seri portta bekleyen tek-karakter komutlar bilgisayardan gelirse burada okunur.
+  // Komutlar ayni USB CDC baglantisini kullanir; VeriToplama Wi-Fi veya Bluetooth acmaz.
   while (Serial.available()) {
     char c = Serial.read();
     if (c == 'b' && sensorVar) {
       akis = true; sira = 0; baslangicMs = millis(); sonUs = micros();
+      // kaydet.py bu satiri bekleyip kayit akisinin basladigini anlar.
       Serial.println("# BASLADI");
     } else if (c == 'b') {
       // Sessiz kalma: bilgisayar neden baslamadigini gorsun
@@ -156,7 +167,7 @@ void loop() {
   if (simdi - sonUs > 100000) sonUs = simdi;      // cok geride kaldiysa yetis
 
   float v[6];
-  if (!olcum(v)) { hataSay++; return; }
+  if (!olcum(v)) { hataSay++; return; }//imu okunuyor
 
   // Besleme kablosu bir an koparsa sensor uyku halinde acilir ve ivme hep tam 0 gelir.
   // O olcumleri gonderme, sensoru yeniden ayarla ve bilgisayara haber ver.
@@ -176,6 +187,9 @@ void loop() {
   }
   sifirSay = 0;
 
+  // ESP32 -> bilgisayar veri protokolu:
+  // D,ornek_no,gecen_ms,ax,ay,az,gx,gy,gz
+  // ortak.py'nin arka plan okuyucusu satirin "D," ile basladigini ve 9 alanli oldugunu kontrol eder.
   Serial.printf("D,%lu,%lu,%.3f,%.3f,%.3f,%.1f,%.1f,%.1f\n",
                 sira++, millis() - baslangicMs, v[0], v[1], v[2], v[3], v[4], v[5]);
 }
